@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Capacity Block 监控 · AWS 官方风格架构图</title>
+<style>
+  :root{
+    --ink:#232F3E;        /* Squid Ink */
+    --cloud:#242F3E;
+    --region:#00A4A6;     /* region teal */
+    --line:#5A6B86;
+    --txt:#16191F;
+    --sub:#5F6B7A;
+    --bg:#FFFFFF;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    font-family:"Amazon Ember","Segoe UI",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:#FAFAFA;color:var(--txt);padding:28px 18px;
+  }
+  .wrap{max-width:1140px;margin:0 auto;}
+  header h1{font-size:23px;font-weight:700;}
+  .sub{color:var(--sub);font-size:14px;margin-top:5px;}
+  .meta{margin-top:11px;}
+  .tag{display:inline-block;font-size:11px;font-family:ui-monospace,monospace;
+    background:var(--ink);color:#fff;border-radius:3px;padding:3px 9px;margin-right:6px;}
+  .tag.o{background:#ED7100;}
+
+  /* AWS Cloud boundary */
+  .cloud{position:relative;border:2px solid var(--cloud);border-radius:8px;
+    margin-top:30px;padding:34px 18px 18px;background:#fff;}
+  .cloud > .corner{position:absolute;top:8px;left:10px;display:flex;align-items:center;gap:7px;
+    font-size:13px;font-weight:700;color:var(--ink);}
+  .corner .awslogo{width:26px;height:26px;}
+
+  /* Region boundary */
+  .region{position:relative;border:1.5px dashed var(--region);border-radius:8px;
+    padding:30px 16px 16px;margin-top:12px;background:#F4FCFC;}
+  .region > .corner{position:absolute;top:7px;left:12px;display:flex;align-items:center;gap:6px;
+    font-size:12px;font-weight:700;color:#0a7d7e;}
+  .region .pin{width:16px;height:16px;}
+
+  /* flow */
+  .flow{display:flex;align-items:flex-start;justify-content:space-between;gap:4px;}
+  .node{display:flex;flex-direction:column;align-items:center;width:120px;text-align:center;flex:0 0 auto;}
+  .node .ic{width:64px;height:64px;position:relative;}
+  .node .nm{font-size:12px;font-weight:600;margin-top:8px;line-height:1.3;color:var(--txt);}
+  .node .rl{font-size:11px;color:var(--sub);margin-top:2px;line-height:1.25;}
+  .step{position:absolute;top:-7px;left:-7px;width:19px;height:19px;background:#ED7100;color:#fff;
+    border-radius:50%;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;
+    border:2px solid #fff;z-index:2;}
+
+  .arr{flex:1 1 auto;min-width:24px;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;padding-top:24px;}
+  .arr svg{width:100%;height:14px;}
+  .arr .lbl{font-size:10px;color:var(--sub);background:#fff;border:1px solid #E1E4E8;
+    border-radius:10px;padding:1px 7px;margin-bottom:2px;white-space:nowrap;}
+
+  /* 管理平面 */
+  .plane{margin-top:22px;border:1.5px solid #C9D7EE;border-radius:8px;padding:24px 14px 16px;
+    background:#F5F9FF;position:relative;}
+  .plane-title{position:absolute;top:-11px;left:14px;background:#F5F9FF;padding:0 8px;
+    font-size:12px;font-weight:700;color:#0972D3;}
+  .flow-mgmt .node .rl{color:#4a5b73;}
+  /* Cognito 挂在 API Gateway 上的小附件 */
+  .auth-attach{margin-top:9px;display:flex;flex-direction:column;align-items:center;
+    border-top:1px dashed #C9D7EE;padding-top:8px;}
+  .auth-attach svg{width:38px;height:38px;}
+  .auth-lbl{font-size:10px;color:#BD0816;font-weight:700;margin-top:3px;line-height:1.2;text-align:center;}
+
+  /* monitor 读取标识位的桥接箭头 */
+  .bridge{display:flex;flex-direction:column;align-items:center;margin-top:6px;}
+  .bridge svg{width:200px;height:36px;}
+  .bridge-lbl{font-size:11px;color:#5F6B7A;background:#FFF7E6;border:1px solid #F2D98C;
+    border-radius:10px;padding:3px 11px;margin-top:-4px;}
+
+  .aux{display:flex;justify-content:center;gap:64px;margin-top:14px;padding-top:18px;
+    border-top:1px dashed #D5DBDB;}
+
+  .legend{display:flex;gap:20px;flex-wrap:wrap;margin-top:22px;font-size:12px;}
+  .legend .it{display:flex;align-items:center;gap:7px;}
+  .legend .sw{width:15px;height:15px;border-radius:4px;}
+
+  .steps{margin-top:20px;background:#fff;border:1px solid #E1E4E8;border-radius:8px;padding:16px 20px;}
+  .steps h2{font-size:14px;margin-bottom:9px;color:var(--ink);}
+  .steps ol{margin-left:18px;font-size:13px;line-height:1.85;color:#2B3440;}
+  .steps code{background:#F2F3F3;padding:1px 5px;border-radius:3px;font-size:12px;}
+  footer{margin-top:20px;font-size:11px;color:#879196;text-align:center;}
+  @media(max-width:880px){.flow{flex-wrap:wrap;gap:16px;justify-content:center;}.arr{display:none;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Capacity Block 监控与自动续期 · Serverless 架构</h1>
+    <div class="sub">AWS 官方架构图样式 — EventBridge 定时触发 Lambda，查询 / 续期 Capacity Block，SNS 通知</div>
+    <div class="meta">
+      <span class="tag o">us-west-2</span>
+      <span class="tag">rate(6 hours)</span>
+      <span class="tag">RENEW_BEFORE_DAYS=7</span>
+    </div>
+  </header>
+
+  <!-- ============ Shared SVG defs: gradients + AWS-style glyphs ============ -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <!-- category gradients (AWS 2023 palette) -->
+      <linearGradient id="g-compute" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#F58536"/><stop offset="1" stop-color="#C8511B"/>
+      </linearGradient>
+      <linearGradient id="g-integ" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FF4F8B"/><stop offset="1" stop-color="#B0084D"/>
+      </linearGradient>
+      <linearGradient id="g-db" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#527FFF"/><stop offset="1" stop-color="#2E27AD"/>
+      </linearGradient>
+      <linearGradient id="g-mgmt" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#F34482"/><stop offset="1" stop-color="#BC1356"/>
+      </linearGradient>
+      <linearGradient id="g-mgmt-blue" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#4D9BF5"/><stop offset="1" stop-color="#0972D3"/>
+      </linearGradient>
+      <!-- 安全身份类 (Cognito) 红色 -->
+      <linearGradient id="g-security" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#F54749"/><stop offset="1" stop-color="#BD0816"/>
+      </linearGradient>
+
+      <!-- EventBridge glyph (branching bowtie) -->
+      <g id="gl-eventbridge" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="14" cy="14" r="3.4" fill="#fff" stroke="none"/>
+        <circle cx="14" cy="50" r="3.4" fill="#fff" stroke="none"/>
+        <circle cx="50" cy="32" r="3.4" fill="#fff" stroke="none"/>
+        <path d="M16.6 15.6 L47.4 30.4 M16.6 48.4 L47.4 33.6 M32 22 L32 42"/>
+      </g>
+
+      <!-- Lambda glyph -->
+      <g id="gl-lambda" fill="#fff">
+        <path d="M21 16 h9 l16 32 h-9 l-5-10 -8 16 h-9 l12.5-24 z"/>
+      </g>
+
+      <!-- EC2 glyph (chip) -->
+      <g id="gl-ec2" stroke="#fff" stroke-width="2.2" fill="none" stroke-linejoin="round">
+        <rect x="19" y="19" width="26" height="26" rx="2.5"/>
+        <rect x="25" y="25" width="14" height="14" rx="1.5" fill="#fff" stroke="none"/>
+        <path d="M24 15 v-5 M32 15 v-5 M40 15 v-5 M24 54 v-5 M32 54 v-5 M40 54 v-5
+                 M15 24 h-5 M15 32 h-5 M15 40 h-5 M54 24 h5 M54 32 h5 M54 40 h5"/>
+      </g>
+
+      <!-- SNS glyph (fan-out) -->
+      <g id="gl-sns" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="17" cy="32" r="4" fill="#fff" stroke="none"/>
+        <circle cx="46" cy="17" r="3.6" fill="#fff" stroke="none"/>
+        <circle cx="46" cy="32" r="3.6" fill="#fff" stroke="none"/>
+        <circle cx="46" cy="47" r="3.6" fill="#fff" stroke="none"/>
+        <path d="M21 30 L42.5 18.5 M21 32 L42.4 32 M21 34 L42.5 45.5"/>
+      </g>
+
+      <!-- DynamoDB glyph (stacked DB) -->
+      <g id="gl-dynamodb" stroke="#fff" stroke-width="2.2" fill="none">
+        <ellipse cx="32" cy="18" rx="15" ry="6"/>
+        <path d="M17 18 v28 c0 3.3 6.7 6 15 6 s15-2.7 15-6 V18"/>
+        <path d="M17 32 c0 3.3 6.7 6 15 6 s15-2.7 15-6"/>
+      </g>
+
+      <!-- CloudWatch glyph (pulse) -->
+      <g id="gl-cloudwatch" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="32" cy="32" r="17"/>
+        <path d="M22 33 h5 l3-7 5 14 3-7 h4"/>
+      </g>
+
+      <!-- User / Operator glyph -->
+      <g id="gl-user" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="32" cy="24" r="8"/>
+        <path d="M18 48 c0-9 6.3-14 14-14 s14 5 14 14"/>
+      </g>
+
+      <!-- Browser / Dashboard glyph -->
+      <g id="gl-browser" stroke="#fff" stroke-width="2.4" fill="none" stroke-linejoin="round">
+        <rect x="15" y="17" width="34" height="28" rx="2.5"/>
+        <path d="M15 26 h34"/>
+        <circle cx="20" cy="21.5" r="1.4" fill="#fff" stroke="none"/>
+        <circle cx="25" cy="21.5" r="1.4" fill="#fff" stroke="none"/>
+        <path d="M22 33 h10 M22 38 h16"/>
+      </g>
+
+      <!-- Lambda Function URL / API glyph (curly braces) -->
+      <g id="gl-api" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M27 16 c-5 0-5 5-5 8 0 4-3 6-5 8 2 2 5 4 5 8 0 3 0 8 5 8"/>
+        <path d="M37 16 c5 0 5 5 5 8 0 4 3 6 5 8 -2 2-5 4-5 8 0 3 0 8-5 8"/>
+      </g>
+
+      <!-- Config table glyph (gear over table) -->
+      <g id="gl-config" stroke="#fff" stroke-width="2.2" fill="none" stroke-linejoin="round">
+        <ellipse cx="32" cy="20" rx="14" ry="5.5"/>
+        <path d="M18 20 v24 c0 3 6.3 5.5 14 5.5 s14-2.5 14-5.5 V20"/>
+        <path d="M18 32 c0 3 6.3 5.5 14 5.5 s14-2.5 14-5.5"/>
+      </g>
+
+      <!-- API Gateway glyph (nested chevrons) -->
+      <g id="gl-apigw" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="15" y="15" width="34" height="34" rx="4"/>
+        <path d="M27 25 L21 32 L27 39 M37 25 L43 32 L37 39"/>
+      </g>
+
+      <!-- Cognito glyph (shield + user) -->
+      <g id="gl-cognito" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M32 14 l13 5 v10 c0 9-6 15-13 19 -7-4-13-10-13-19 V19 z"/>
+        <circle cx="32" cy="28" r="4"/>
+        <path d="M25 40 c0-5 3.5-7 7-7 s7 2 7 7"/>
+      </g>
+    </defs>
+  </svg>
+
+  <!-- ============ AWS Cloud ============ -->
+  <div class="cloud">
+    <div class="corner">
+      <svg class="awslogo" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#232F3E"/>
+        <text x="32" y="40" text-anchor="middle" font-size="20" font-weight="800" fill="#FF9900" font-family="Arial">aws</text>
+      </svg>
+      AWS Cloud
+    </div>
+
+    <!-- Region -->
+    <div class="region">
+      <div class="corner">
+        <svg class="pin" viewBox="0 0 24 24" fill="none" stroke="#0a7d7e" stroke-width="2">
+          <path d="M12 21s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>
+        </svg>
+        Region · us-west-2
+      </div>
+
+      <!-- main flow -->
+      <div class="flow">
+
+        <div class="node">
+          <div class="ic"><span class="step">1</span>
+            <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-integ)"/><use href="#gl-eventbridge"/></svg>
+          </div>
+          <div class="nm">Amazon EventBridge</div>
+          <div class="rl">Scheduler · rate(6h)</div>
+        </div>
+
+        <div class="arr"><span class="lbl">触发</span>
+          <svg viewBox="0 0 100 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="92" y2="7" stroke="#5A6B86" stroke-width="2"/><path d="M92 2 L100 7 L92 12 Z" fill="#5A6B86"/></svg>
+        </div>
+
+        <div class="node">
+          <div class="ic"><span class="step">2</span>
+            <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-compute)"/><use href="#gl-lambda"/></svg>
+          </div>
+          <div class="nm">AWS Lambda</div>
+          <div class="rl">capacity-block-monitor</div>
+        </div>
+
+        <div class="arr"><span class="lbl">EC2 API</span>
+          <svg viewBox="0 0 100 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="92" y2="7" stroke="#5A6B86" stroke-width="2"/><path d="M92 2 L100 7 L92 12 Z" fill="#5A6B86"/></svg>
+        </div>
+
+        <div class="node">
+          <div class="ic"><span class="step">3</span>
+            <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-compute)"/><use href="#gl-ec2"/></svg>
+          </div>
+          <div class="nm">EC2 Capacity Block</div>
+          <div class="rl">describe / purchase</div>
+        </div>
+
+        <div class="arr"><span class="lbl">结果</span>
+          <svg viewBox="0 0 100 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="92" y2="7" stroke="#5A6B86" stroke-width="2"/><path d="M92 2 L100 7 L92 12 Z" fill="#5A6B86"/></svg>
+        </div>
+
+        <div class="node">
+          <div class="ic"><span class="step">4</span>
+            <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-integ)"/><use href="#gl-sns"/></svg>
+          </div>
+          <div class="nm">Amazon SNS</div>
+          <div class="rl">飞书 / Email 通知</div>
+        </div>
+
+      </div>
+
+      <!-- ===== 管理平面: 运维通过 Dashboard 设置续期标识位 ===== -->
+      <div class="plane">
+        <div class="plane-title">管理平面 · 续期标识位编辑</div>
+        <div class="flow flow-mgmt">
+
+          <div class="node">
+            <div class="ic"><span class="step">A</span>
+              <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="#4B5563"/><use href="#gl-user"/></svg>
+            </div>
+            <div class="nm">运维 / Operator</div>
+            <div class="rl">浏览器访问</div>
+          </div>
+
+          <div class="arr"><span class="lbl">HTTPS</span>
+            <svg viewBox="0 0 100 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="92" y2="7" stroke="#5A6B86" stroke-width="2"/><path d="M92 2 L100 7 L92 12 Z" fill="#5A6B86"/></svg>
+          </div>
+
+          <div class="node">
+            <div class="ic"><span class="step">B</span>
+              <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-mgmt-blue)"/><use href="#gl-browser"/></svg>
+            </div>
+            <div class="nm">Dashboard (静态页)</div>
+            <div class="rl">dashboard.html</div>
+          </div>
+
+          <div class="arr"><span class="lbl">登录 / 携带 JWT</span>
+            <svg viewBox="0 0 100 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="92" y2="7" stroke="#5A6B86" stroke-width="2"/><path d="M92 2 L100 7 L92 12 Z" fill="#5A6B86"/></svg>
+          </div>
+
+          <div class="node">
+            <div class="ic"><span class="step">C</span>
+              <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-mgmt-blue)"/><use href="#gl-apigw"/></svg>
+            </div>
+            <div class="nm">API Gateway</div>
+            <div class="rl">HTTP API · JWT 校验</div>
+            <!-- Cognito 鉴权挂在 API Gateway 上 -->
+            <div class="auth-attach">
+              <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-security)"/><use href="#gl-cognito"/></svg>
+              <div class="auth-lbl">Cognito<br>User Pool</div>
+            </div>
+          </div>
+
+          <div class="arr"><span class="lbl">已认证调用</span>
+            <svg viewBox="0 0 100 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="92" y2="7" stroke="#5A6B86" stroke-width="2"/><path d="M92 2 L100 7 L92 12 Z" fill="#5A6B86"/></svg>
+          </div>
+
+          <div class="node">
+            <div class="ic"><span class="step">D</span>
+              <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-compute)"/><use href="#gl-api"/></svg>
+            </div>
+            <div class="nm">Dashboard API</div>
+            <div class="rl">Lambda · 读写标识位</div>
+          </div>
+
+          <div class="arr"><span class="lbl">PutItem</span>
+            <svg viewBox="0 0 100 14" preserveAspectRatio="none"><line x1="0" y1="7" x2="92" y2="7" stroke="#5A6B86" stroke-width="2"/><path d="M92 2 L100 7 L92 12 Z" fill="#5A6B86"/></svg>
+          </div>
+
+          <div class="node">
+            <div class="ic"><span class="step">E</span>
+              <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-db)"/><use href="#gl-config"/></svg>
+            </div>
+            <div class="nm">RenewConfig 表</div>
+            <div class="rl">每条 CB: auto_renew</div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- 标识位被 monitor 读取 -->
+      <div class="bridge">
+        <svg viewBox="0 0 200 40" preserveAspectRatio="none">
+          <path d="M100 2 L100 30" stroke="#5A6B86" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+          <path d="M95 24 L100 34 L105 24 Z" fill="#5A6B86"/>
+        </svg>
+        <span class="bridge-lbl">自动续期流程读取标识位，决定是否对该 CB 执行续期</span>
+      </div>
+
+      <!-- aux resources -->
+      <div class="aux">
+        <div class="node">
+          <div class="ic"><span class="step">5</span>
+            <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-db)"/><use href="#gl-dynamodb"/></svg>
+          </div>
+          <div class="nm">Amazon DynamoDB</div>
+          <div class="rl">续期审计 / 幂等</div>
+        </div>
+        <div class="node">
+          <div class="ic">
+            <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="11" fill="url(#g-mgmt)"/><use href="#gl-cloudwatch"/></svg>
+          </div>
+          <div class="nm">Amazon CloudWatch</div>
+          <div class="rl">日志 / 监控告警</div>
+        </div>
+      </div>
+
+    </div><!-- /region -->
+  </div><!-- /cloud -->
+
+  <div class="legend">
+    <span class="it"><span class="sw" style="background:linear-gradient(180deg,#FF4F8B,#B0084D)"></span>应用集成 · App Integration</span>
+    <span class="it"><span class="sw" style="background:linear-gradient(180deg,#F58536,#C8511B)"></span>计算 · Compute</span>
+    <span class="it"><span class="sw" style="background:linear-gradient(180deg,#527FFF,#2E27AD)"></span>数据库 · Database</span>
+    <span class="it"><span class="sw" style="background:linear-gradient(180deg,#F34482,#BC1356)"></span>管理与监控 · Management</span>
+    <span class="it"><span class="sw" style="background:linear-gradient(180deg,#F54749,#BD0816)"></span>安全与身份 · Cognito</span>
+  </div>
+
+  <div class="steps">
+    <h2>自动续期数据流（定时）</h2>
+    <ol>
+      <li><b>Amazon EventBridge Scheduler</b> 按 <code>rate(6 hours)</code> 定时触发 Lambda。</li>
+      <li><b>AWS Lambda</b>（<code>capacity-block-monitor</code>，arm64 / Python 3.12）查询 <code>DescribeCapacityReservations</code> 计算剩余天数。</li>
+      <li>对每个剩余 ≤ 7 天的 CB，<b>读取 RenewConfig 表中的续期标识位</b>：<br>
+          &nbsp;&nbsp;· <code>auto_renew=true</code> → <code>DescribeCapacityBlockOfferings</code> + <code>PurchaseCapacityBlock</code> 续期；<br>
+          &nbsp;&nbsp;· <code>auto_renew=false</code> 或未配置(默认) → <b>跳过续期，仅告警</b>。</li>
+      <li>成功 / 失败 / 告警结果发布到 <b>Amazon SNS</b>，扇出到邮件、飞书。</li>
+      <li>新预留写入 <b>DynamoDB</b> 审计表；日志落到 <b>CloudWatch</b>。</li>
+    </ol>
+    <h2 style="margin-top:14px">管理平面数据流（按需，Cognito 鉴权）</h2>
+    <ol style="counter-reset:none">
+      <li><b>A→B</b> 运维打开 <b>Dashboard</b>（静态页），输入邮箱/密码向 <b>Cognito User Pool</b> 登录，获取 JWT（首次登录强制改密）。</li>
+      <li><b>B→C</b> 前端请求 <b>API Gateway</b>（HTTP API）并在 <code>Authorization</code> 头携带 JWT；网关的 <b>Cognito JWT Authorizer</b> 校验通过才放行。</li>
+      <li><b>C→D</b> 网关将已认证请求转发到 <b>Dashboard API Lambda</b>：<code>GET /api/blocks</code> 拉取 CB 列表，<code>PUT /api/flags/{id}</code> 改标识位。</li>
+      <li><b>D→E</b> Lambda 将 <code>auto_renew</code> 写入 <b>RenewConfig 表</b>。</li>
+      <li>该表正是上方第 3 步 monitor 读取的依据 —— 实现「按条目控制是否续期」。</li>
+    </ol>
+  </div>
+
+  <footer>AWS 官方架构图样式 · Serverless · us-west-2 · 生成于 2026-06-15</footer>
+</div>
+</body>
+</html>

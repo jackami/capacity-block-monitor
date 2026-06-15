@@ -1,0 +1,56 @@
+# SAM 部署配置模板
+# 复制本文件，按需修改下方占位值后即可直接 `sam deploy`（无需再带 --parameter-overrides）。
+# 文档: https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-config.html
+
+version = 0.1
+
+[default]
+[default.global.parameters]
+stack_name = "capacity-block-monitor"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.deploy.parameters]
+region = "us-west-2"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+# 同一参数集多次部署不报 "No changes" 错误
+fail_on_empty_changeset = false
+# 按需修改以下参数值
+parameter_overrides = [
+  "NotifyEmail=ops@example.com",
+  "AdminEmail=admin@example.com",
+  "AutoRenew=true",
+  "DefaultRenew=false",
+  "RenewBeforeDays=7",
+  "InstanceType=p5.48xlarge",
+  "InstanceCount=1",
+  "DurationHours=720",
+  "ScheduleExpression=rate(6 hours)",
+  "AllowedWebOrigin=https://your-dashboard-domain",
+]
+
+# ---- 可选: 第二套环境 (sam deploy --config-env prod) ----
+[prod]
+[prod.deploy.parameters]
+region = "us-west-2"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+fail_on_empty_changeset = false
+stack_name = "capacity-block-monitor-prod"
+parameter_overrides = [
+  "NotifyEmail=ops@example.com",
+  "AdminEmail=admin@example.com",
+  "AutoRenew=true",
+  "DefaultRenew=false",
+  "RenewBeforeDays=7",
+  "InstanceType=p5.48xlarge",
+  "InstanceCount=1",
+  "DurationHours=720",
+  "ScheduleExpression=rate(6 hours)",
+  "AllowedWebOrigin=https://your-dashboard-domain",
+]

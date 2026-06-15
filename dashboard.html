@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Capacity Block 续期管理 Dashboard</title>
+<style>
+  :root{
+    --ink:#232F3E; --blue:#0972D3; --blue-d:#033160; --bg:#F2F3F3;
+    --border:#D5DBDB; --txt:#16191F; --sub:#5F6B7A; --green:#037F0C; --red:#D91515; --amber:#8D6A00;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:"Amazon Ember","Segoe UI",-apple-system,"PingFang SC",sans-serif;
+    background:var(--bg);color:var(--txt);}
+  .topbar{background:var(--ink);color:#fff;padding:11px 22px;display:flex;align-items:center;gap:12px;}
+  .topbar .logo{width:30px;height:30px;background:#161E2D;border-radius:4px;display:flex;
+    align-items:center;justify-content:center;color:#FF9900;font-weight:800;font-size:12px;}
+  .topbar h1{font-size:16px;font-weight:600;}
+  .topbar .region{margin-left:auto;font-size:12px;font-family:ui-monospace,monospace;
+    background:#161E2D;padding:4px 10px;border-radius:4px;}
+
+  .wrap{max-width:1180px;margin:22px auto;padding:0 22px;}
+  .card{background:#fff;border:1px solid var(--border);border-radius:16px;overflow:hidden;
+    box-shadow:0 1px 4px rgba(0,28,36,.08);}
+  .card-head{padding:16px 22px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;}
+  .card-head h2{font-size:18px;font-weight:700;}
+  .card-head .count{font-size:13px;color:var(--sub);font-weight:400;}
+  .card-head .actions{margin-left:auto;display:flex;gap:10px;}
+  button{font-family:inherit;font-size:14px;border-radius:20px;padding:6px 16px;cursor:pointer;
+    border:1px solid var(--border);background:#fff;color:var(--txt);font-weight:600;}
+  button.primary{background:var(--blue);border-color:var(--blue);color:#fff;}
+  button:hover{filter:brightness(.97);}
+  button:disabled{opacity:.5;cursor:not-allowed;}
+
+  table{width:100%;border-collapse:collapse;font-size:14px;}
+  th{text-align:left;padding:11px 16px;background:#FAFAFA;color:var(--sub);font-weight:700;
+    font-size:12px;text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid var(--border);}
+  td{padding:13px 16px;border-bottom:1px solid #EBEDED;vertical-align:middle;}
+  tr:hover td{background:#FBFCFD;}
+  .mono{font-family:ui-monospace,monospace;font-size:13px;}
+  .badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:11px;}
+  .b-ok{background:#E8F5E9;color:var(--green);}
+  .b-warn{background:#FFF4E5;color:var(--amber);}
+  .b-soon{background:#FDECEA;color:var(--red);}
+  .src{font-size:11px;color:var(--sub);}
+
+  /* toggle */
+  .toggle{position:relative;display:inline-block;width:46px;height:24px;}
+  .toggle input{display:none;}
+  .slider{position:absolute;inset:0;background:#BDC4CB;border-radius:24px;transition:.2s;}
+  .slider:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;
+    border-radius:50%;transition:.2s;}
+  .toggle input:checked + .slider{background:var(--blue);}
+  .toggle input:checked + .slider:before{transform:translateX(22px);}
+  .toggle.saving .slider{opacity:.5;}
+
+  .flag-cell{display:flex;align-items:center;gap:10px;}
+  .flag-label{font-size:13px;font-weight:600;min-width:30px;}
+  .flag-on{color:var(--blue);} .flag-off{color:var(--sub);}
+
+  .empty,.loading{padding:48px;text-align:center;color:var(--sub);}
+  .err{margin:14px 0;padding:12px 16px;background:#FDECEA;border:1px solid #F5C9C6;
+    border-radius:8px;color:var(--red);font-size:13px;display:none;}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);
+    color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;}
+  .toast.show{opacity:1;}
+  .hint{font-size:12px;color:var(--sub);margin:8px 22px 0;}
+  .cfg{margin:8px 22px 16px;display:flex;gap:8px;align-items:center;font-size:13px;flex-wrap:wrap;}
+  .cfg input{font-family:ui-monospace,monospace;font-size:13px;padding:6px 10px;border:1px solid var(--border);
+    border-radius:8px;width:300px;}
+  .cfg details{width:100%;margin-top:4px;}
+  .cfg summary{cursor:pointer;color:var(--blue);font-weight:600;}
+  .cfg .grid{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;
+    margin-top:10px;max-width:760px;}
+
+  /* topbar user */
+  .topbar .user{display:flex;align-items:center;gap:10px;font-size:13px;}
+  .topbar .user .who{opacity:.85;}
+  .topbar .signout{background:#161E2D;border:none;color:#fff;border-radius:14px;
+    padding:5px 13px;font-size:12px;cursor:pointer;font-weight:600;}
+
+  /* login overlay */
+  .overlay{position:fixed;inset:0;background:rgba(35,47,62,.55);display:flex;
+    align-items:center;justify-content:center;z-index:50;}
+  .overlay.hidden{display:none;}
+  .login{background:#fff;border-radius:16px;width:380px;padding:28px;box-shadow:0 10px 40px rgba(0,0,0,.25);}
+  .login .lh{display:flex;align-items:center;gap:10px;margin-bottom:6px;}
+  .login .lh .logo{width:30px;height:30px;background:var(--ink);border-radius:5px;color:#FF9900;
+    font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;}
+  .login h2{font-size:18px;}
+  .login p.sub2{font-size:12px;color:var(--sub);margin:4px 0 18px;}
+  .login label{display:block;font-size:13px;font-weight:600;margin:12px 0 5px;}
+  .login input{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:14px;}
+  .login button{width:100%;margin-top:18px;background:var(--blue);color:#fff;border:none;
+    border-radius:22px;padding:10px;font-size:15px;font-weight:700;cursor:pointer;}
+  .login .lerr{color:var(--red);font-size:12px;margin-top:10px;min-height:16px;}
+  .login .cfg-link{font-size:12px;color:var(--blue);margin-top:14px;cursor:pointer;text-align:center;}
+</style>
+</head>
+<body>
+  <!-- 登录遮罩 -->
+  <div class="overlay" id="loginOverlay">
+    <div class="login">
+      <div class="lh"><span class="logo">aws</span><h2>登录 Dashboard</h2></div>
+      <p class="sub2">Capacity Block 续期管理 · Cognito 鉴权</p>
+      <label>邮箱</label>
+      <input id="liEmail" type="email" autocomplete="username" placeholder="you@example.com">
+      <label>密码</label>
+      <input id="liPass" type="password" autocomplete="current-password" placeholder="••••••••••••">
+      <div id="newPassWrap" style="display:none">
+        <label>设置新密码（首次登录）</label>
+        <input id="liNewPass" type="password" autocomplete="new-password" placeholder="≥12位，含大小写数字符号">
+      </div>
+      <button id="loginBtn" onclick="doLogin()">登录</button>
+      <div class="lerr" id="loginErr"></div>
+      <div class="cfg-link" onclick="toggleCfg()">⚙ 配置 API / Cognito 连接参数</div>
+    </div>
+  </div>
+
+  <div class="topbar">
+    <div class="logo">aws</div>
+    <h1>Capacity Block 续期管理</h1>
+    <span class="region" id="regionTag">us-west-2</span>
+    <div class="user" id="userBox" style="display:none">
+      <span class="who" id="whoami"></span>
+      <button class="signout" onclick="signOut()">退出</button>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="cfg">
+      <button onclick="load()">⟳ 刷新</button>
+      <details id="cfgDetails">
+        <summary>连接配置（API / Cognito）</summary>
+        <div class="grid">
+          <label>API Base:</label>
+          <input id="apiBase" placeholder="https://xxxx.execute-api.us-west-2.amazonaws.com/prod" style="width:100%">
+          <label>User Pool ID:</label>
+          <input id="poolId" placeholder="us-west-2_xxxxxxxxx" style="width:100%">
+          <label>Client ID:</label>
+          <input id="clientId" placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxx" style="width:100%">
+          <label>Region:</label>
+          <input id="cogRegion" value="us-west-2" style="width:100%">
+        </div>
+      </details>
+    </div>
+
+    <div class="err" id="err"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Capacity Blocks</h2>
+        <span class="count" id="cnt"></span>
+        <div class="actions">
+          <button onclick="load()">⟳ 刷新</button>
+        </div>
+      </div>
+      <p class="hint">开启「自动续期」标识位后，到期前 <b id="thrDays">7</b> 天会自动购买续期；关闭则仅告警、人工处理。</p>
+      <div id="tableHost">
+        <div class="loading">点击「连接 / 刷新」加载数据…</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const LS = 'cbq-cfg', TK = 'cbq-tokens';
+function apiBase(){ return ($('#apiBase').value || '').replace(/\/$/,''); }
+function url(p){ return apiBase() + p; }
+
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 1800); }
+function showErr(m){ const e=$('#err'); if(!m){e.style.display='none';return;} e.textContent='错误: '+m; e.style.display='block'; }
+function toggleCfg(){ const d=$('#cfgDetails'); d.open=true; d.scrollIntoView({behavior:'smooth'}); }
+
+/* ---------- 配置持久化 ---------- */
+function saveCfg(){
+  localStorage.setItem(LS, JSON.stringify({
+    apiBase:$('#apiBase').value, poolId:$('#poolId').value,
+    clientId:$('#clientId').value, region:$('#cogRegion').value
+  }));
+}
+function loadCfg(){
+  try{
+    const c = JSON.parse(localStorage.getItem(LS)||'{}');
+    if(c.apiBase) $('#apiBase').value=c.apiBase;
+    if(c.poolId) $('#poolId').value=c.poolId;
+    if(c.clientId) $('#clientId').value=c.clientId;
+    if(c.region){ $('#cogRegion').value=c.region; $('#regionTag').textContent=c.region; }
+  }catch(e){}
+}
+
+/* ---------- Cognito 鉴权 (直接调用 cognito-idp REST，无需 SDK) ---------- */
+let tokens = null, pendingSession = null;
+function cognitoUrl(){ return 'https://cognito-idp.'+($('#cogRegion').value||'us-west-2')+'.amazonaws.com/'; }
+async function cognito(target, body){
+  const r = await fetch(cognitoUrl(), {
+    method:'POST',
+    headers:{'Content-Type':'application/x-amz-json-1.1','X-Amz-Target':'AWSCognitoIdentityProviderService.'+target},
+    body: JSON.stringify(body)
+  });
+  const data = await r.json();
+  if(!r.ok) throw new Error(data.message || data.__type || ('HTTP '+r.status));
+  return data;
+}
+
+async function doLogin(){
+  $('#loginErr').textContent='';
+  const email=$('#liEmail').value.trim(), pass=$('#liPass').value;
+  const clientId=$('#clientId').value.trim();
+  if(!clientId){ $('#loginErr').textContent='请先在「配置」填入 Client ID / User Pool / API Base'; toggleCfg(); return; }
+  saveCfg();
+  $('#loginBtn').disabled=true; $('#loginBtn').textContent='登录中…';
+  try{
+    // 首次登录设置新密码的分支
+    if(pendingSession){
+      const res = await cognito('RespondToAuthChallenge', {
+        ClientId:clientId, ChallengeName:'NEW_PASSWORD_REQUIRED', Session:pendingSession,
+        ChallengeResponses:{ USERNAME:email, NEW_PASSWORD:$('#liNewPass').value }
+      });
+      finishAuth(res.AuthenticationResult);
+      return;
+    }
+    const res = await cognito('InitiateAuth', {
+      ClientId:clientId, AuthFlow:'USER_PASSWORD_AUTH',
+      AuthParameters:{ USERNAME:email, PASSWORD:pass }
+    });
+    if(res.ChallengeName==='NEW_PASSWORD_REQUIRED'){
+      pendingSession = res.Session;
+      $('#newPassWrap').style.display='block';
+      $('#loginErr').textContent='首次登录，请设置新密码后再次点击登录';
+      return;
+    }
+    finishAuth(res.AuthenticationResult);
+  }catch(e){
+    $('#loginErr').textContent = e.message;
+  }finally{
+    $('#loginBtn').disabled=false; $('#loginBtn').textContent='登录';
+  }
+}
+
+function finishAuth(auth){
+  tokens = { id:auth.IdToken, access:auth.AccessToken, refresh:auth.RefreshToken,
+             exp: Date.now() + (auth.ExpiresIn||3600)*1000 };
+  sessionStorage.setItem(TK, JSON.stringify(tokens));
+  pendingSession=null;
+  showApp();
+  load();
+}
+
+function parseJwt(t){ try{ return JSON.parse(atob(t.split('.')[1])); }catch(e){ return {}; } }
+
+function showApp(){
+  $('#loginOverlay').classList.add('hidden');
+  $('#userBox').style.display='flex';
+  $('#whoami').textContent = parseJwt(tokens.id).email || '已登录';
+}
+function showLogin(){
+  $('#loginOverlay').classList.remove('hidden');
+  $('#userBox').style.display='none';
+}
+function signOut(){
+  tokens=null; sessionStorage.removeItem(TK);
+  $('#tableHost').innerHTML='<div class="loading">已退出。</div>';
+  showLogin();
+}
+
+/* 携带 JWT 的 fetch；401 时回登录 */
+async function authFetch(p, opts={}){
+  if(!tokens) throw new Error('未登录');
+  opts.headers = Object.assign({}, opts.headers, { 'Authorization': tokens.id });
+  const r = await fetch(url(p), opts);
+  if(r.status===401){ signOut(); throw new Error('登录已过期，请重新登录'); }
+  return r;
+}
+
+async function load(){
+  if(!tokens){ showLogin(); return; }
+  showErr('');
+  $('#tableHost').innerHTML='<div class="loading">加载中…</div>';
+  try{
+    const r = await authFetch('/api/blocks');
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const data = await r.json();
+    $('#thrDays').textContent = data.renew_before_days ?? 7;
+    render(data.blocks || []);
+  }catch(e){
+    showErr(e.message);
+    $('#tableHost').innerHTML='<div class="empty">加载失败，请检查 API Base / 登录状态。</div>';
+  }
+}
+
+function stateBadge(b){
+  if(b.expiring_soon) return '<span class="badge b-soon">即将到期 '+b.days_remaining+'天</span>';
+  if(b.days_remaining<=14) return '<span class="badge b-warn">'+b.days_remaining+'天</span>';
+  return '<span class="badge b-ok">'+b.days_remaining+'天</span>';
+}
+
+function render(blocks){
+  $('#cnt').textContent = blocks.length + ' 个活跃 Block';
+  if(!blocks.length){ $('#tableHost').innerHTML='<div class="empty">未发现活跃的 Capacity Block。</div>'; return; }
+  const rows = blocks.map(b=>`
+    <tr data-id="${b.reservation_id}">
+      <td class="mono">${b.reservation_id}</td>
+      <td>${b.instance_type} <span class="src">× ${b.count}</span></td>
+      <td class="mono">${b.az}</td>
+      <td>${b.end_date.replace('T',' ').slice(0,16)}</td>
+      <td>${stateBadge(b)}</td>
+      <td>
+        <div class="flag-cell">
+          <label class="toggle">
+            <input type="checkbox" ${b.auto_renew?'checked':''} onchange="onToggle(this,'${b.reservation_id}')">
+            <span class="slider"></span>
+          </label>
+          <span class="flag-label ${b.auto_renew?'flag-on':'flag-off'}">${b.auto_renew?'开':'关'}</span>
+          <span class="src">${b.flag_source==='dashboard'?'(已设置)':'(默认)'}</span>
+        </div>
+      </td>
+    </tr>`).join('');
+  $('#tableHost').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>Reservation ID</th><th>实例类型</th><th>可用区</th><th>到期时间</th>
+        <th>剩余</th><th>自动续期标识位</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+async function onToggle(input, rid){
+  const toggle = input.closest('.toggle');
+  const label = toggle.parentElement.querySelector('.flag-label');
+  const srcEl = toggle.parentElement.querySelector('.src');
+  const desired = input.checked;
+  toggle.classList.add('saving'); input.disabled=true;
+  try{
+    const r = await authFetch('/api/flags/'+encodeURIComponent(rid), {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({auto_renew: desired})
+    });
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    label.textContent = desired?'开':'关';
+    label.className = 'flag-label '+(desired?'flag-on':'flag-off');
+    srcEl.textContent = '(已设置)';
+    toast('已'+(desired?'开启':'关闭')+' 续期: '+rid);
+  }catch(e){
+    input.checked = !desired;           // 回滚
+    showErr('保存失败: '+e.message);
+  }finally{
+    toggle.classList.remove('saving'); input.disabled=false;
+  }
+}
+
+/* ---------- 初始化 ---------- */
+(function init(){
+  loadCfg();
+  $('#cogRegion').addEventListener('change', e=>$('#regionTag').textContent=e.target.value||'us-west-2');
+  // 回车提交登录
+  ['liEmail','liPass','liNewPass'].forEach(id=>{
+    const el=document.getElementById(id);
+    el && el.addEventListener('keydown', e=>{ if(e.key==='Enter') doLogin(); });
+  });
+  // 恢复会话
+  try{
+    const saved = JSON.parse(sessionStorage.getItem(TK)||'null');
+    if(saved && saved.exp > Date.now()){ tokens=saved; showApp(); load(); return; }
+  }catch(e){}
+  showLogin();
+})();
+</script>
+</body>
+</html>

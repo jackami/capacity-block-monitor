@@ -1,0 +1,261 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Capacity Block 监控与自动续期 - Serverless 架构
+  EventBridge 定时触发 Lambda，检查到期并自动续期，结果通过 SNS 通知。
+
+Parameters:
+  RenewBeforeDays:
+    Type: Number
+    Default: 7
+    Description: 距到期多少天触发续期
+  InstanceType:
+    Type: String
+    Default: p5.48xlarge
+  InstanceCount:
+    Type: Number
+    Default: 1
+  DurationHours:
+    Type: Number
+    Default: 720
+  AutoRenew:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: 全局总开关。true=允许自动续期(仍受每条标识位约束), false=一律仅告警
+  DefaultRenew:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: CB 未在 Dashboard 设置标识位时的默认续期行为
+  ScheduleExpression:
+    Type: String
+    Default: "rate(6 hours)"
+  NotifyEmail:
+    Type: String
+    Description: 接收通知的邮箱
+  AdminEmail:
+    Type: String
+    Description: Dashboard 初始管理员邮箱(作为 Cognito 用户名，部署后收临时密码)
+  AllowedWebOrigin:
+    Type: String
+    Default: "*"
+    Description: 允许访问 API 的前端来源 (CORS)，生产建议填具体域名
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 120
+    MemorySize: 256
+    Architectures: [arm64]
+
+Resources:
+
+  NotifyTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: capacity-block-notifications
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref NotifyEmail
+
+  StateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: capacity-block-state
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: reservation_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: reservation_id
+          KeyType: HASH
+
+  # Dashboard 写入、monitor 读取的每条 CB 续期标识位
+  RenewConfigTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: capacity-block-renew-config
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: reservation_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: reservation_id
+          KeyType: HASH
+
+  MonitorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: capacity-block-monitor
+      Handler: lambda_function.handler
+      CodeUri: ./
+      Environment:
+        Variables:
+          RENEW_BEFORE_DAYS: !Ref RenewBeforeDays
+          INSTANCE_TYPE: !Ref InstanceType
+          INSTANCE_COUNT: !Ref InstanceCount
+          DURATION_HOURS: !Ref DurationHours
+          AUTO_RENEW: !Ref AutoRenew
+          NOTIFY_TOPIC_ARN: !Ref NotifyTopic
+          STATE_TABLE: !Ref StateTable
+          RENEW_CONFIG_TABLE: !Ref RenewConfigTable
+          DEFAULT_RENEW: !Ref DefaultRenew
+      Policies:
+        - Statement:
+            - Sid: CapacityBlockRead
+              Effect: Allow
+              Action:
+                - ec2:DescribeCapacityReservations
+                - ec2:DescribeCapacityBlockOfferings
+              Resource: "*"
+            - Sid: CapacityBlockPurchase
+              Effect: Allow
+              Action:
+                - ec2:PurchaseCapacityBlock
+              Resource: "*"
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt NotifyTopic.TopicName
+        - DynamoDBCrudPolicy:
+            TableName: !Ref StateTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref RenewConfigTable
+      Events:
+        Schedule:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref ScheduleExpression
+            Description: 定时检查 Capacity Block 到期
+
+  # ===== Cognito 鉴权 =====
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: capacity-block-dashboard-users
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true   # 仅管理员建号，禁止自助注册
+      AutoVerifiedAttributes: [email]
+      UsernameAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: capacity-block-dashboard-web
+      GenerateSecret: false              # SPA 公开客户端，无 secret
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      SupportedIdentityProviders: [COGNITO]
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  AdminUser:
+    Type: AWS::Cognito::UserPoolUser
+    Properties:
+      UserPoolId: !Ref UserPool
+      Username: !Ref AdminEmail
+      DesiredDeliveryMediums: [EMAIL]
+      UserAttributes:
+        - Name: email
+          Value: !Ref AdminEmail
+        - Name: email_verified
+          Value: "true"
+
+  # ===== HTTP API + Cognito JWT Authorizer =====
+  DashboardHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedWebOrigin]
+        AllowMethods: [GET, PUT, DELETE, OPTIONS]
+        AllowHeaders: [Content-Type, Authorization]
+      Auth:
+        DefaultAuthorizer: CognitoJwt
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+              audience:
+                - !Ref UserPoolClient
+
+  # Dashboard 后端 API
+  DashboardApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: capacity-block-dashboard-api
+      Handler: api_function.handler
+      CodeUri: ./
+      Environment:
+        Variables:
+          RENEW_CONFIG_TABLE: !Ref RenewConfigTable
+          RENEW_BEFORE_DAYS: !Ref RenewBeforeDays
+          DEFAULT_RENEW: !Ref DefaultRenew
+      Policies:
+        - Statement:
+            - Sid: CapacityBlockRead
+              Effect: Allow
+              Action:
+                - ec2:DescribeCapacityReservations
+              Resource: "*"
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RenewConfigTable
+      Events:
+        ListBlocks:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DashboardHttpApi
+            Method: GET
+            Path: /api/blocks
+        ListFlags:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DashboardHttpApi
+            Method: GET
+            Path: /api/flags
+        PutFlag:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DashboardHttpApi
+            Method: PUT
+            Path: /api/flags/{id}
+        DeleteFlag:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DashboardHttpApi
+            Method: DELETE
+            Path: /api/flags/{id}
+
+Outputs:
+  FunctionArn:
+    Value: !GetAtt MonitorFunction.Arn
+  TopicArn:
+    Value: !Ref NotifyTopic
+  RenewConfigTable:
+    Value: !Ref RenewConfigTable
+  DashboardApiUrl:
+    Description: Dashboard API Base URL，填入 dashboard.html 的「API Base」
+    Value: !Sub "https://${DashboardHttpApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  CognitoUserPoolId:
+    Description: 填入 dashboard.html 的「User Pool ID」
+    Value: !Ref UserPool
+  CognitoClientId:
+    Description: 填入 dashboard.html 的「Client ID」
+    Value: !Ref UserPoolClient
+  Region:
+    Value: !Ref AWS::Region
